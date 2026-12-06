@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="在浏览器中直接体验 mihomo-tui。unkernel 启动隔离的 Alpine Linux，并在本地运行 mihomo 与终端界面。"
+    />
+    <meta name="theme-color" content="#07110f" />
+    <title>mihomo-tui · 在线演示</title>
+  </head>
+  <body>
+    <div class="page-grid" aria-hidden="true"></div>
+
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="https://github.com/potoo0/mihomo-tui" target="_blank" rel="noreferrer">
+          <span class="brand-mark" aria-hidden="true">
+            <span></span>
+            <span></span>
+          </span>
+          <span>mihomo-tui</span>
+        </a>
+
+        <div class="topbar-actions">
+          <span class="runtime-badge">
+            <span class="live-dot"></span>
+            <span data-i18n="actions.browser"></span>
+          </span>
+          <button class="button button-quiet" id="fullscreen-button" type="button" data-i18n="actions.fullscreen">
+          </button>
+          <button class="button" id="restart-button" type="button" data-i18n="actions.restart"></button>
+        </div>
+      </header>
+
+      <section class="workspace" aria-label="mihomo-tui 在线演示" data-i18n-aria-label="workspace.aria">
+        <aside class="sidebar">
+          <div class="status-card">
+            <div class="section-label" data-i18n="status.label"></div>
+            <div class="status-heading">
+              <span class="status-orb" id="status-orb"></span>
+              <span id="status-title" data-i18n="status.initialTitle"></span>
+            </div>
+            <p
+              class="status-detail"
+              id="status-detail"
+              aria-live="polite"
+              data-i18n="status.initialDetail"
+            ></p>
+
+            <ol class="stage-list">
+              <li class="stage-item is-active" data-stage="kernel">
+                <span class="stage-index">01</span>
+                <span>
+                  <strong>Alpine Linux</strong>
+                  <small>unkernel <span data-release-version="unkernel"></span> · WASM</small>
+                </span>
+              </li>
+              <li class="stage-item" data-stage="core">
+                <span class="stage-index">02</span>
+                <span>
+                  <strong>Mihomo Core</strong>
+                  <small data-i18n="status.coreDetail"></small>
+                </span>
+              </li>
+              <li class="stage-item" data-stage="tui">
+                <span class="stage-index">03</span>
+                <span>
+                  <strong>mihomo-tui</strong>
+                  <small data-i18n="status.tuiDetail"></small>
+                </span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="facts-card">
+            <div class="section-label" data-i18n="facts.label"></div>
+            <dl>
+              <div>
+                <dt data-i18n="facts.data"></dt>
+                <dd data-i18n="facts.dataValue"></dd>
+              </div>
+              <div>
+                <dt data-i18n="facts.network"></dt>
+                <dd data-i18n="facts.networkValue"></dd>
+              </div>
+              <div>
+                <dt data-i18n="facts.version"></dt>
+                <dd>mihomo-tui <span data-release-version="mihomoTui"></span></dd>
+              </div>
+            </dl>
+          </div>
+        </aside>
+
+        <div class="terminal-column">
+          <div class="terminal-card" id="terminal-card">
+            <div class="terminal-chrome">
+              <div class="window-dots" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+              <div class="terminal-title">
+                <span>guest@unkernel</span>
+                <span class="terminal-path">/tmp/mihomo-tui-demo</span>
+              </div>
+              <div class="terminal-state" id="terminal-state">BOOTING</div>
+            </div>
+
+            <div class="terminal-frame">
+              <div
+                id="terminal"
+                tabindex="0"
+                aria-label="交互式 mihomo-tui 终端"
+                data-i18n-aria-label="terminal.aria"
+              ></div>
+              <div class="terminal-focus-hint" id="focus-hint" data-i18n="terminal.focusHint"></div>
+            </div>
+          </div>
+
+          <div class="error-panel" id="error-panel" hidden>
+            <div>
+              <div class="section-label" data-i18n="error.label"></div>
+              <h2 id="error-title" data-i18n="error.initialTitle"></h2>
+            </div>
+            <p id="error-detail"></p>
+            <button class="button" id="error-restart-button" type="button" data-i18n="error.retry"></button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>Powered by <a href="https://unkernel.dev/" target="_blank" rel="noreferrer">unkernel</a></span>
+        <span class="footer-separator" aria-hidden="true"></span>
+        <span>Mihomo <span data-release-version="mihomo"></span></span>
+        <span class="footer-separator" aria-hidden="true"></span>
+        <span data-i18n="footer.runsLocally"></span>
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

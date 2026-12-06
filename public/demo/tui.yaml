@@ -1,0 +1,16 @@
+mihomo-api: http://127.0.0.1:19093
+runtime-config: true
+log-level: error
+ui:
+  language: zh-CN
+  connections:
+    columns: [Host, Rule, Chains, DownRate, DownTotal, SourceIP, ConnectTime]
+    sort: { field: DownRate, dir: desc }
+  proxy-detail:
+    sort: { field: Name, dir: asc }
+  proxy-provider-detail:
+    sort: { field: Name, dir: asc }
+proxy-setting:
+  test-url: http://127.0.0.1:19093/version
+  test-timeout: 1500
+  latency-threshold: "100,500"

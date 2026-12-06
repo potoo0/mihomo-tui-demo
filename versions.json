@@ -1,0 +1,14 @@
+{
+  "unkernel": {
+    "version": "v0.3.0-261202-b033dc7",
+    "alpineSha256": "2826402c876e22d1ac0fa07d9324eb66273234aaaf8e81b8b8521db517e3c395"
+  },
+  "mihomo": {
+    "version": "v1.19.32",
+    "sha256": "9dd862e28b46ff7d775f169cceebc28deccaa0a9e804237d421cd2571e0caba0"
+  },
+  "mihomoTui": {
+    "version": "v0.6.1",
+    "sha256": "f6cdb91c7d28eddc1e13bdd392bee94c8df36aee68b2c81f807336d83eafe98d"
+  }
+}

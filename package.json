@@ -1,0 +1,29 @@
+{
+  "name": "online-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An in-browser mihomo-tui demo powered by unkernel",
+  "type": "module",
+  "scripts": {
+    "assets": "bash scripts/fetch-assets.sh",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "smoke": "node --experimental-wasm-stack-switching scripts/smoke-demo.mjs"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "unkernel": "^0.3.0-261202-b033dc7"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  },
+  "keywords": [
+    "mihomo",
+    "tui",
+    "unkernel",
+    "webassembly"
+  ],
+  "license": "MIT"
+}

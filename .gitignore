@@ -1,0 +1,5 @@
+node_modules/
+dist/
+public/alpine.erofs
+public/mihomo.gz.bin
+public/mihomo-tui.tar.gz.bin
