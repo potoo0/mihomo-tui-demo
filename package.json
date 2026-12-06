@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "smoke": "node --experimental-wasm-stack-switching scripts/smoke-demo.mjs"
+    "smoke": "node --experimental-wasm-stack-switching scripts/smoke-demo.mjs",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -17,7 +18,8 @@
     "unkernel": "^0.3.0-261202-b033dc7"
   },
   "devDependencies": {
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
   },
   "keywords": [
     "mihomo",
@@ -25,5 +27,8 @@
     "unkernel",
     "webassembly"
   ],
+  "engines": {
+    "node": ">=24"
+  },
   "license": "MIT"
 }
