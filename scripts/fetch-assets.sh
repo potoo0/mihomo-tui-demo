@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Download pinned aarch64 release assets used by the static demo.
+# Download pinned aarch64 release assets bundled with the static demo.
+# mihomo is fetched at runtime through the Worker and verified in the browser.
 # This script never builds or patches any of the upstream projects.
 set -euo pipefail
 
@@ -24,18 +25,16 @@ json_value() {
 }
 
 unkernel_version=$(json_value unkernel.version)
-mihomo_version=$(json_value mihomo.version)
 tui_version=$(json_value mihomoTui.version)
 alpine_sha256=$(json_value unkernel.alpineSha256)
-mihomo_sha256=$(json_value mihomo.sha256)
 tui_sha256=$(json_value mihomoTui.sha256)
 
 alpine_url="https://github.com/pithings/unkernel/releases/download/$unkernel_version/alpine.erofs"
 firmware_url="https://github.com/pithings/unkernel/releases/download/$unkernel_version/THIRD-PARTY.md"
-mihomo_url="https://github.com/MetaCubeX/mihomo/releases/download/$mihomo_version/mihomo-linux-arm64-$mihomo_version.gz"
 tui_url="https://github.com/potoo0/mihomo-tui/releases/download/$tui_version/mihomo-tui-Linux-musl-arm64.tar.gz"
 
 mkdir -p "$public_dir"
+rm -f -- "$public_dir/mihomo.gz.bin"
 
 download() {
   local url=$1 destination=$2
@@ -56,14 +55,10 @@ verify() {
 download "$alpine_url" "$tmp_dir/alpine.erofs"
 verify "$alpine_sha256" "$tmp_dir/alpine.erofs"
 
-download "$mihomo_url" "$tmp_dir/mihomo.gz"
-verify "$mihomo_sha256" "$tmp_dir/mihomo.gz"
-
 download "$tui_url" "$tmp_dir/mihomo-tui.tar.gz"
 verify "$tui_sha256" "$tmp_dir/mihomo-tui.tar.gz"
 
 download "$firmware_url" "$public_dir/unkernel-THIRD-PARTY.md"
 
 mv -- "$tmp_dir/alpine.erofs" "$public_dir/alpine.erofs"
-mv -- "$tmp_dir/mihomo.gz" "$public_dir/mihomo.gz.bin"
 mv -- "$tmp_dir/mihomo-tui.tar.gz" "$public_dir/mihomo-tui.tar.gz.bin"

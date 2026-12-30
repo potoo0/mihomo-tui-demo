@@ -21,6 +21,7 @@ mkdir -p "$demo/core/providers" "$demo/core/rules"
 
 echo "preparing aarch64 release binaries"
 gzip -dc /demo/mihomo.gz.bin > "$demo/mihomo"
+rm -f /demo/mihomo.gz.bin
 tar -xzf /demo/mihomo-tui.tar.gz.bin -C "$demo" mihomo-tui
 chmod 755 "$demo/mihomo" "$demo/mihomo-tui"
 

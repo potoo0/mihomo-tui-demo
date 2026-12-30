@@ -9,7 +9,6 @@ import { applyTranslations, currentLanguage, setLanguage, t } from "./i18n.js";
 import "./style.css";
 
 const ASSETS = {
-  mihomo: "mihomo.gz.bin",
   tui: "mihomo-tui.tar.gz.bin",
   distro: "alpine.erofs",
   mihomoConfig: "demo/mihomo.yaml",
@@ -168,14 +167,12 @@ async function fetchText(path) {
 
 async function loadGuestFiles() {
   const [
-    mihomo,
     tui,
     mihomoConfig,
     tuiConfig,
     proxyProvider,
     ruleProvider,
   ] = await Promise.all([
-    fetchAsset(ASSETS.mihomo),
     fetchAsset(ASSETS.tui),
     fetchText(ASSETS.mihomoConfig),
     fetchText(ASSETS.tuiConfig),
@@ -184,7 +181,6 @@ async function loadGuestFiles() {
   ]);
 
   guestFs = new MemoryFs({
-    "mihomo.gz.bin": mihomo,
     "mihomo-tui.tar.gz.bin": tui,
     demo: {
       "mihomo.yaml": mihomoConfig,
@@ -198,6 +194,30 @@ async function loadGuestFiles() {
   languageWatcherCleanup?.();
   languageWatcherCleanup = watchTuiLanguage(guestFs);
   return guestFs;
+}
+
+function sha256Hex(buffer) {
+  return [...new Uint8Array(buffer)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function fetchMihomoRelease() {
+  const release = releaseVersions.mihomo;
+  const path = `api/releases/mihomo/${release.version}`;
+  const response = await fetch(assetUrl(path), {
+    headers: { accept: "application/octet-stream" },
+  });
+  if (!response.ok) {
+    throw new Error(t("errors.releaseDownload", { status: response.status }));
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  if (sha256Hex(digest) !== release.sha256) {
+    throw new Error(t("errors.checksumMismatch"));
+  }
+  return bytes;
 }
 
 function runtimeConfigLanguage(raw) {
@@ -328,8 +348,6 @@ async function startDemo() {
     setStatus("status.downloadTitle", "status.downloadDetail");
     const guestFiles = await loadGuestFiles();
 
-    setStage("kernel", "done");
-    setStage("core", "active");
     setStatus("status.kernelTitle", "status.kernelDetail");
 
     kernel = await createKernel({
@@ -348,9 +366,15 @@ async function startDemo() {
       },
     });
 
-    setStatus("status.coreTitle", "status.coreDetailLong");
+    setStage("kernel", "done");
+    setStage("core", "active");
+    setStatus("status.coreTitle", "status.coreDownloadDetail");
     writeSystem(t("system.linuxReady"), "plain");
 
+    const mihomo = await fetchMihomoRelease();
+    guestFs.writeFile("mihomo.gz.bin", mihomo);
+
+    setStatus("status.coreTitle", "status.coreDetailLong");
     const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
       env: GUEST_ENV,
       timeout: 45_000,

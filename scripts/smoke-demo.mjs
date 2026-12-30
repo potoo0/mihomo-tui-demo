@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { MemoryFs, createKernel } from "unkernel/node";
@@ -6,6 +7,13 @@ import { GUEST_ENV, SETUP_SCRIPT, TUI_COMMAND } from "../src/guest-runtime.js";
 
 const root = new URL("../public/", import.meta.url);
 const distro = new URL("alpine.erofs", root);
+const versions = JSON.parse(
+  await readFile(new URL("../versions.json", import.meta.url), "utf8"),
+);
+const mihomoRelease = versions.mihomo;
+const mihomoUrl =
+  `https://github.com/MetaCubeX/mihomo/releases/download/` +
+  `${mihomoRelease.version}/mihomo-linux-arm64-${mihomoRelease.version}.gz`;
 const startupTimeoutMs = 45_000;
 const memoryMiB = Number(process.env.DEMO_MEMORY_MIB ?? 200);
 const memoryFallbackMiB = [160].filter((size) => size < memoryMiB);
@@ -15,9 +23,8 @@ let tui;
 
 try {
   console.log("Booting pinned Alpine image through unkernel...");
-  const [mihomo, tuiArchive, mihomoConfig, tuiConfig, proxyProvider, ruleProvider] =
+  const [tuiArchive, mihomoConfig, tuiConfig, proxyProvider, ruleProvider] =
     await Promise.all([
-      readFile(new URL("mihomo.gz.bin", root)),
       readFile(new URL("mihomo-tui.tar.gz.bin", root)),
       readFile(new URL("demo/mihomo.yaml", root), "utf8"),
       readFile(new URL("demo/tui.yaml", root), "utf8"),
@@ -25,7 +32,6 @@ try {
       readFile(new URL("demo/fixtures/rule-provider.yaml", root), "utf8"),
     ]);
   const demoFs = new MemoryFs({
-    "mihomo.gz.bin": mihomo,
     "mihomo-tui.tar.gz.bin": tuiArchive,
     demo: {
       "mihomo.yaml": mihomoConfig,
@@ -45,6 +51,20 @@ try {
       "/demo": demoFs,
     },
   });
+
+  console.log(`Downloading pinned mihomo ${mihomoRelease.version}...`);
+  const mihomoResponse = await fetch(mihomoUrl, { redirect: "follow" });
+  if (!mihomoResponse.ok) {
+    throw new Error(`mihomo download returned HTTP ${mihomoResponse.status}`);
+  }
+  const mihomo = new Uint8Array(await mihomoResponse.arrayBuffer());
+  const actualSha256 = createHash("sha256").update(mihomo).digest("hex");
+  if (actualSha256 !== mihomoRelease.sha256) {
+    throw new Error(
+      `mihomo checksum mismatch: expected ${mihomoRelease.sha256}, got ${actualSha256}`,
+    );
+  }
+  demoFs.writeFile("mihomo.gz.bin", mihomo);
 
   console.log("Starting released mihomo core and fixtures...");
   const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
