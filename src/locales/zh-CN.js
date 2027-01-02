@@ -3,6 +3,7 @@ export default {
   "meta.description":
     "在浏览器中直接体验 mihomo-tui。unkernel 启动隔离的 Alpine Linux，并在本地运行 mihomo 与终端界面。",
   "git.dirty": "有未提交的更改",
+  "actions.theme": "切换主题",
   "actions.language": "界面语言",
   "actions.languageHint": "切换语言会重新打开 TUI，未保存的编辑会丢失。使用 Shift+L 可原地切换。",
   "facts.account": "用户名 / sudo 密码",

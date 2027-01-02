@@ -15,6 +15,7 @@ import {
 } from "./guest-runtime.js";
 import { readDownload, sha256Hex } from "./download.js";
 import { applyTranslations, currentLanguage, setLanguage, t } from "./i18n.js";
+import { setupThemePicker } from "./theme.js";
 import "./style.css";
 
 const terminalElement = document.querySelector("#terminal");
@@ -73,6 +74,11 @@ function renderStatus() {
     ? t(statusState.detailKey, statusState.detailVariables)
     : statusState.detailText;
   statusOrb.dataset.mode = statusState.mode;
+  statusOrb.className = {
+    working: "status-orb loading loading-spinner loading-xs text-primary",
+    ready: "status-orb status status-success",
+    error: "status-orb status status-error",
+  }[statusState.mode];
   terminalState.textContent = t(`terminal.${statusState.mode}`);
   terminalState.dataset.mode = statusState.mode;
 }
@@ -99,29 +105,11 @@ const terminal = new Terminal({
   letterSpacing: 0,
   lineHeight: 1.12,
   scrollback: 2_000,
-  theme: {
-    background: "#07110f",
-    foreground: "#d6e3dd",
-    cursor: "#87f5c6",
-    cursorAccent: "#07110f",
-    selectionBackground: "#1b5141",
-    black: "#07110f",
-    red: "#ff7b72",
-    green: "#87f5c6",
-    yellow: "#f2cc75",
-    blue: "#79b8ff",
-    magenta: "#d2a8ff",
-    cyan: "#72d6d0",
-    white: "#e7f0eb",
-    brightBlack: "#60756c",
-    brightRed: "#ff9b92",
-    brightGreen: "#a6ffda",
-    brightYellow: "#ffe08a",
-    brightBlue: "#a5d1ff",
-    brightMagenta: "#e2c5ff",
-    brightCyan: "#a1eeea",
-    brightWhite: "#ffffff",
-  },
+  minimumContrastRatio: 4.5,
+});
+
+setupThemePicker((theme) => {
+  terminal.options.theme = theme;
 });
 
 const fitAddon = new FitAddon();
@@ -177,10 +165,10 @@ function setStatus(titleKey, detailKey, mode = "working", detailVariables = {}) 
 
 function writeSystem(message, tone = "muted") {
   const colors = {
-    accent: "\x1b[38;2;135;245;198m",
-    error: "\x1b[38;2;255;123;114m",
-    muted: "\x1b[38;2;125;148;138m",
-    plain: "\x1b[38;2;214;227;221m",
+    accent: "\x1b[38;5;130m",
+    error: "\x1b[31m",
+    muted: "\x1b[90m",
+    plain: "\x1b[39m",
   };
   terminal.writeln(`${colors[tone]}${message}\x1b[0m`);
 }

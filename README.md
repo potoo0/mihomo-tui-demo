@@ -13,6 +13,13 @@ runs `mihomo-tui core start`. The TUI and shell share an xterm.js terminal.
 There is no demo backend and no real proxy configuration. The demo uses local
 provider files and sends sample traffic only to services inside the guest.
 
+## Theme
+
+Use the palette button in the toolbar to choose any built-in daisyUI theme.
+The page defaults to Sunset and remembers your choice in this browser.
+The terminal updates its background, text, cursor, selection and ANSI palette
+in place, including the shortcut highlights. Switching themes preserves your session.
+
 ## Language
 
 Open the demo with `?lang=en` or `?lang=zh-CN` to choose the initial language.

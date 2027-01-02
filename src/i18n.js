@@ -58,8 +58,9 @@ export function applyTranslations(root = document) {
   document.querySelector('meta[name="description"]')?.setAttribute("content", t("meta.description"));
 
   for (const button of root.querySelectorAll("[data-lang]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.lang === activeLanguage));
-    button.title = t("actions.languageHint");
+    const active = button.dataset.lang === activeLanguage;
+    button.setAttribute("aria-pressed", String(active));
+    button.classList.toggle("btn-primary", active);
   }
 
   for (const element of root.querySelectorAll("[data-i18n]")) {

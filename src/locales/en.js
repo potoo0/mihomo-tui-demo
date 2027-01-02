@@ -3,6 +3,7 @@ export default {
   "meta.description":
     "Try mihomo-tui directly in your browser. unkernel boots an isolated Alpine Linux environment with mihomo and a terminal UI.",
   "git.dirty": "Uncommitted changes",
+  "actions.theme": "Change theme",
   "actions.language": "Language",
   "actions.languageHint": "Switching restarts the TUI and discards unsaved edits. Use Shift+L to switch in place.",
   "facts.account": "User / sudo password",

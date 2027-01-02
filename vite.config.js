@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import tailwindcss from "@tailwindcss/vite";
+import themes from "daisyui/theme/object.js";
 import { defineConfig } from "vite";
 
 import { gitInfo } from "./scripts/git-info.mjs";
@@ -38,8 +40,11 @@ function releaseProxy() {
 
 export default defineConfig({
   base: "./",
-  define: { __DEMO_GIT__: JSON.stringify(gitInfo()) },
-  plugins: [{
+  define: {
+    __DEMO_GIT__: JSON.stringify(gitInfo()),
+    __DEMO_THEMES__: JSON.stringify(Object.keys(themes).sort()),
+  },
+  plugins: [tailwindcss(), {
     name: "local-mihomo",
     configureServer(server) {
       // Run before the GitHub proxy, keeping the browser's checksum check.

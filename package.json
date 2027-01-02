@@ -18,7 +18,10 @@
     "unkernel": "^0.3.0-261202-b033dc7"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@xterm/headless": "^6.0.0",
+    "daisyui": "^5.8.3",
+    "tailwindcss": "^4.3.5",
     "vite": "^8.4.1",
     "wrangler": "^4.171.0"
   },
