@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { defineConfig } from "vite";
 
+import { gitInfo } from "./scripts/git-info.mjs";
 import { readLocalCore } from "./scripts/local-core.mjs";
 
 const releaseVersions = JSON.parse(
@@ -37,6 +38,7 @@ function releaseProxy() {
 
 export default defineConfig({
   base: "./",
+  define: { __DEMO_GIT__: JSON.stringify(gitInfo()) },
   plugins: [{
     name: "local-mihomo",
     configureServer(server) {

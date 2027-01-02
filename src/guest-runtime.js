@@ -3,8 +3,9 @@ import { MemoryFs } from "unkernel";
 const CONFIG_DIR = "/home/demo/.config/mihomo-tui";
 export const RUNTIME_FILE = "config.runtime.yaml";
 
+export const TUI_ARCHIVE = "mihomo-tui.tar.gz.bin";
+
 const GUEST_FILES = [
-  "mihomo-tui.tar.gz.bin",
   "demo/create-user.sh",
   "demo/setup.sh",
   "demo/language.sh",

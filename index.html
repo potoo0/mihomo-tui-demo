@@ -15,13 +15,28 @@
 
     <main class="shell">
       <header class="topbar">
-        <a class="brand" href="https://github.com/potoo0/mihomo-tui" target="_blank" rel="noreferrer">
-          <span class="brand-mark" aria-hidden="true">
-            <span></span>
-            <span></span>
+        <div class="brand-group">
+          <a class="brand" href="https://github.com/potoo0/mihomo-tui" target="_blank" rel="noreferrer">
+            <span class="brand-mark" aria-hidden="true">
+              <span></span>
+              <span></span>
+            </span>
+            <span>mihomo-tui</span>
+          </a>
+          <span class="git-info" hidden>
+            <span class="git-branch" hidden>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <circle cx="4" cy="3" r="1.8" />
+                <circle cx="4" cy="13" r="1.8" />
+                <circle cx="12" cy="4" r="1.8" />
+                <path d="M4 5v6M12 6c0 4-8 1-8 5" />
+              </svg>
+              <span></span>
+            </span>
+            <a class="git-commit" target="_blank" rel="noreferrer"></a>
+            <span class="git-dirty" hidden aria-hidden="true"></span>
           </span>
-          <span>mihomo-tui</span>
-        </a>
+        </div>
 
         <div class="topbar-actions">
           <span class="runtime-badge">
@@ -54,25 +69,28 @@
             ></p>
 
             <ol class="stage-list">
-              <li class="stage-item is-active" data-stage="kernel">
+              <li class="stage-item" data-stage="kernel">
                 <span class="stage-index">01</span>
-                <span>
+                <span class="stage-content">
                   <strong>Alpine Linux</strong>
-                  <small>unkernel <span data-release-version="unkernel"></span> · WASM</small>
+                  <small></small>
+                  <progress aria-label="Alpine Linux" hidden></progress>
                 </span>
               </li>
               <li class="stage-item" data-stage="core">
                 <span class="stage-index">02</span>
-                <span>
+                <span class="stage-content">
                   <strong>Mihomo Core</strong>
-                  <small data-i18n="status.coreDetail"></small>
+                  <small></small>
+                  <progress aria-label="Mihomo Core" hidden></progress>
                 </span>
               </li>
               <li class="stage-item" data-stage="tui">
                 <span class="stage-index">03</span>
-                <span>
+                <span class="stage-content">
                   <strong>mihomo-tui</strong>
-                  <small data-i18n="status.tuiDetail"></small>
+                  <small></small>
+                  <progress aria-label="mihomo-tui" hidden></progress>
                 </span>
               </li>
             </ol>

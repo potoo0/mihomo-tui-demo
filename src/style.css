@@ -80,6 +80,57 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.brand-group,
+.git-info:not([hidden]),
+.git-branch:not([hidden]) {
+  display: flex;
+  align-items: center;
+}
+
+.brand-group {
+  gap: 18px;
+}
+
+.git-info {
+  gap: 8px;
+  color: var(--muted);
+  font: 12px "SFMono-Regular", "Cascadia Code", monospace;
+}
+
+.git-branch {
+  gap: 5px;
+}
+
+.git-branch span {
+  max-width: 15ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.git-branch::after {
+  content: "·";
+  margin-left: 3px;
+}
+
+.git-commit {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.git-commit:hover,
+.git-commit:focus-visible {
+  text-decoration: underline;
+}
+
+.git-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
 .brand {
   display: inline-flex;
   gap: 12px;
@@ -345,7 +396,7 @@ button {
 .stage-item {
   position: relative;
   display: grid;
-  grid-template-columns: 31px 1fr;
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
   min-height: 56px;
@@ -358,15 +409,20 @@ button {
   border-bottom: 0;
 }
 
-.stage-item::after {
-  position: absolute;
-  right: 2px;
-  width: 5px;
-  height: 5px;
-  border-top: 1px solid currentColor;
-  border-right: 1px solid currentColor;
-  content: "";
-  transform: rotate(45deg);
+.stage-content {
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.stage-item progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 5px;
+  accent-color: var(--amber);
+}
+
+.stage-item progress:not([hidden]) {
+  display: block;
 }
 
 .stage-item strong,
@@ -390,15 +446,15 @@ button {
   font-size: 11px;
 }
 
-.stage-item.is-active {
+.stage-item:is([data-state="active"], [data-state="downloading"], [data-state="checking"]) {
   color: var(--amber);
 }
 
-.stage-item.is-done {
+.stage-item:is([data-state="done"], [data-state="downloaded"]) {
   color: var(--accent);
 }
 
-.stage-item.is-error {
+.stage-item[data-state="error"] {
   color: var(--error);
 }
 
@@ -639,6 +695,10 @@ button {
 }
 
 @media (max-width: 1050px) {
+  .git-branch:not([hidden]) {
+    display: none;
+  }
+
   .workspace {
     grid-template-columns: 1fr;
   }
@@ -654,7 +714,7 @@ button {
   }
 
   .stage-item small {
-    display: none;
+    font-size: 10px;
   }
 }
 
@@ -700,9 +760,13 @@ button {
     text-align: center;
   }
 
-  .stage-index,
-  .stage-item::after {
+  .stage-index {
     display: none;
+  }
+
+  .stage-content {
+    display: block;
+    padding: 0 3px;
   }
 
   .stage-item strong {
@@ -746,6 +810,12 @@ button {
   .error-panel {
     grid-template-columns: 1fr;
     gap: 14px;
+  }
+}
+
+@media (max-width: 540px) {
+  .git-info:not([hidden]) {
+    display: none;
   }
 }
 

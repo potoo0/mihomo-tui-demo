@@ -1,10 +1,14 @@
 # mihomo-tui online demo
 
-Static, browser-only demo for `mihomo-tui`. [unkernel](https://unkernel.dev/)
-boots a disposable Alpine Linux guest in a WebAssembly kernel, downloads the
-pinned `mihomo` release through a same-origin Cloudflare Worker route after the
-guest is running, verifies it in the browser, and starts it with `mihomo-tui core start`.
-The TUI and shell share an xterm.js terminal.
+The browser downloads the Alpine image, Mihomo Core and mihomo-tui in parallel
+and verifies each SHA-256 digest. The status panel shows bytes received and,
+when the response gives a reliable size, a percentage. The Core comes through
+a same-origin Cloudflare Worker route.
+
+[unkernel](https://unkernel.dev/) boots a disposable Alpine guest as soon as
+the image and configuration files are ready. It reads the verified image
+through a local blob URL. Once the guest and both binaries are ready, the demo
+runs `mihomo-tui core start`. The TUI and shell share an xterm.js terminal.
 
 There is no demo backend and no real proxy configuration. The demo uses local
 provider files and sends sample traffic only to services inside the guest.
@@ -134,7 +138,7 @@ streams it from GitHub and keeps it in Cloudflare's Cache API.
 ## Pinned releases
 
 Versions and SHA-256 digests live in `versions.json`. The page imports that file
-to render its version labels and verify `mihomo` at runtime, while the Worker
+to render its version labels and verify all three downloads, while the Worker
 uses it to pin the release URL. `scripts/fetch-assets.sh` uses the same file to
 verify Alpine and the TUI archive.
 

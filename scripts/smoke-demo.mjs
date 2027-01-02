@@ -8,6 +8,7 @@ import { createKernel } from "unkernel/node";
 
 import {
   RUNTIME_FILE,
+  TUI_ARCHIVE,
   createDemoUser,
   loadGuestFiles,
   setupGuest,
@@ -35,6 +36,7 @@ let tui;
 try {
   console.log("Booting pinned Alpine image through unkernel...");
   const { guestFs, configFs, mounts } = await loadGuestFiles(path => readFile(new URL(path, root)));
+  guestFs.writeFile(TUI_ARCHIVE, await readFile(new URL(TUI_ARCHIVE, root)));
   kernel = await createKernel({
     distro,
     memoryMiB,

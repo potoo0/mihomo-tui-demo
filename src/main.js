@@ -6,12 +6,14 @@ import "@xterm/xterm/css/xterm.css";
 import releaseVersions from "../versions.json";
 import {
   RUNTIME_FILE,
+  TUI_ARCHIVE,
   createDemoUser,
   loadGuestFiles,
   setupGuest,
   spawnTui,
   writeTuiLanguage,
 } from "./guest-runtime.js";
+import { readDownload, sha256Hex } from "./download.js";
 import { applyTranslations, currentLanguage, setLanguage, t } from "./i18n.js";
 import "./style.css";
 
@@ -38,6 +40,26 @@ for (const element of document.querySelectorAll("[data-release-version]")) {
   if (version) element.textContent = version;
 }
 
+function renderGitInfo() {
+  const info = __DEMO_GIT__;
+  if (!info) return;
+  const badge = document.querySelector(".git-info");
+  const branch = badge.querySelector(".git-branch");
+  const commit = badge.querySelector(".git-commit");
+  branch.hidden = !info.branch;
+  branch.querySelector("span").textContent = info.branch;
+  commit.href = `https://github.com/potoo0/mihomo-tui-demo/commit/${info.sha}`;
+  commit.textContent = info.sha.slice(0, 7);
+  badge.querySelector(".git-dirty").hidden = !info.dirty;
+  badge.title = [
+    "mihomo-tui-demo", info.branch, info.sha,
+    info.date && new Date(info.date).toLocaleString(currentLanguage()),
+    info.subject, info.dirty && t("git.dirty"),
+  ].filter(Boolean).join("\n");
+  commit.setAttribute("aria-label", badge.title);
+  badge.hidden = false;
+}
+
 let statusState = {
   titleKey: "status.initialTitle",
   detailKey: "status.initialDetail",
@@ -62,6 +84,7 @@ function renderErrorPanel() {
 }
 
 applyTranslations();
+renderGitInfo();
 renderStatus();
 
 const terminal = new Terminal({
@@ -111,17 +134,40 @@ let terminalCleanup;
 let disposed = false;
 let languageWatcherCleanup;
 let guestReady = false;
+let distroUrl;
+const startup = new AbortController();
+const stages = new Map();
 
 function assetUrl(path) {
   return new URL(`${import.meta.env.BASE_URL}${path}`, window.location.href).href;
 }
 
-function setStage(name, state) {
+function formatSize(bytes) {
+  return bytes < 1024 * 1024
+    ? `${Math.ceil(bytes / 1024)} KiB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+}
+
+function setStage(name, state, loaded = stages.get(name)?.loaded ?? 0, total = 0) {
+  stages.set(name, { state, loaded, total });
+  renderStage(name);
+}
+
+function renderStage(name) {
+  const { state, loaded, total } = stages.get(name);
   const element = stageElements.get(name);
-  if (!element) return;
-  element.classList.toggle("is-active", state === "active");
-  element.classList.toggle("is-done", state === "done");
-  element.classList.toggle("is-error", state === "error");
+  element.dataset.state = state;
+  const bar = element.querySelector("progress");
+  bar.hidden = state !== "downloading";
+  let detail = t(`stage.${state}`);
+  if (state === "downloading" && total) {
+    bar.max = total;
+    bar.value = loaded;
+    detail = `${Math.floor(100 * loaded / total)}% · ${formatSize(loaded)} / ${formatSize(total)}`;
+  } else if (loaded) {
+    detail += ` · ${formatSize(loaded)}`;
+  }
+  element.querySelector("small").textContent = detail;
 }
 
 function setStatus(titleKey, detailKey, mode = "working", detailVariables = {}) {
@@ -148,36 +194,37 @@ function showError(titleKey, detailText) {
   writeSystem(`\r\n${detailText}`, "error");
 }
 
-async function fetchAsset(path) {
-  const response = await fetch(assetUrl(path));
+async function fetchResponse(path) {
+  const response = await fetch(assetUrl(path), { signal: startup.signal });
   if (!response.ok) {
     throw new Error(t("errors.assetDownload", { path, status: response.status }));
   }
+  return response;
+}
+
+async function fetchAsset(path) {
+  const response = await fetchResponse(path);
   return new Uint8Array(await response.arrayBuffer());
 }
 
-function sha256Hex(buffer) {
-  return [...new Uint8Array(buffer)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function fetchMihomoRelease() {
-  const release = releaseVersions.mihomo;
-  const path = `api/releases/mihomo/${release.version}`;
-  const response = await fetch(assetUrl(path), {
-    headers: { accept: "application/octet-stream" },
-  });
-  if (!response.ok) {
-    throw new Error(t("errors.releaseDownload", { status: response.status }));
+async function download(name, path, checksum) {
+  setStage(name, "downloading");
+  try {
+    const response = await fetchResponse(path);
+    const bytes = await readDownload(response, (loaded, total) => {
+      setStage(name, "downloading", loaded, total);
+    });
+    setStage(name, "checking", bytes.length);
+    if (await sha256Hex(bytes) !== checksum) {
+      throw new Error(t("errors.checksumMismatch", { path }));
+    }
+    startup.signal.throwIfAborted();
+    setStage(name, "downloaded");
+    return bytes;
+  } catch (error) {
+    if (!startup.signal.aborted) setStage(name, "error");
+    throw error;
   }
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  if (sha256Hex(digest) !== release.sha256) {
-    throw new Error(t("errors.checksumMismatch"));
-  }
-  return bytes;
 }
 
 function runtimeConfigLanguage(raw) {
@@ -197,6 +244,8 @@ function runtimeConfigLanguage(raw) {
 function updateLanguage(language) {
   setLanguage(language);
   applyTranslations();
+  renderGitInfo();
+  for (const name of stages.keys()) renderStage(name);
   renderStatus();
   renderErrorPanel();
   terminalSize();
@@ -347,14 +396,32 @@ async function openTui() {
   focusHint.classList.add("is-hidden");
 }
 
+async function bootGuest(alpine, files) {
+  const [image, { guestFs, configFs, mounts }] = await Promise.all([alpine, files]);
+  languageWatcherCleanup = watchTuiLanguage(configFs);
+  setStage("kernel", "active");
+  // Serve unkernel's lazy Range reads from the verified image, without a second download.
+  distroUrl = URL.createObjectURL(new Blob([image]));
+  kernel = await createKernel({
+    distro: { kind: "http", url: distroUrl },
+    memoryMiB: 200,
+    memoryFallbackMiB: [160],
+    signal: startup.signal,
+    mounts,
+  });
+  await createDemoUser(kernel);
+  startup.signal.throwIfAborted();
+  setStage("kernel", "done");
+  writeSystem(t("system.linuxReady"), "plain");
+  return guestFs;
+}
+
 async function startDemo() {
   errorPanel.hidden = true;
   restartButton.disabled = true;
   errorRestartButton.disabled = true;
   terminalReset();
-  setStage("kernel", "active");
-  setStage("core", "idle");
-  setStage("tui", "idle");
+  for (const name of stageElements.keys()) setStage(name, "idle");
   setStatus("status.checkTitle", "status.checkDetail");
 
   writeSystem(t("system.title"), "accent");
@@ -367,34 +434,17 @@ async function startDemo() {
     }
 
     setStatus("status.downloadTitle", "status.downloadDetail");
-    const { guestFs, configFs, mounts } = await loadGuestFiles(fetchAsset);
-    languageWatcherCleanup = watchTuiLanguage(configFs);
+    const alpine = download("kernel", "alpine.erofs", releaseVersions.unkernel.alpineSha256);
+    const { mihomo, mihomoTui } = releaseVersions;
+    const core = download("core", `api/releases/mihomo/${mihomo.version}`, mihomo.sha256);
+    const tui = download("tui", TUI_ARCHIVE, mihomoTui.sha256);
+    const [guestFs, coreBytes, tuiBytes] = await Promise.all([
+      bootGuest(alpine, loadGuestFiles(fetchAsset)), core, tui,
+    ]);
+    guestFs.writeFile("mihomo.gz.bin", coreBytes);
+    guestFs.writeFile(TUI_ARCHIVE, tuiBytes);
 
-    setStatus("status.kernelTitle", "status.kernelDetail");
-
-    kernel = await createKernel({
-      distro: assetUrl("alpine.erofs"),
-      memoryMiB: 200,
-      memoryFallbackMiB: [160],
-      mounts,
-      onProgress(progress) {
-        if (progress.stage === "download" || progress.stage === "compile") {
-          setStatus("status.kernelTitle", "status.kernelProgress", "working", {
-            stage: progress.stage,
-          });
-        }
-      },
-    });
-
-    await createDemoUser(kernel);
-    setStage("kernel", "done");
     setStage("core", "active");
-    setStatus("status.coreTitle", "status.coreDownloadDetail");
-    writeSystem(t("system.linuxReady"), "plain");
-
-    const mihomo = await fetchMihomoRelease();
-    guestFs.writeFile("mihomo.gz.bin", mihomo);
-
     setStatus("status.coreTitle", "status.coreDetailLong");
     const setup = await setupGuest(kernel);
     if (setup.exitCode !== 0) {
@@ -411,9 +461,14 @@ async function startDemo() {
     if (disposed) return;
     disableLanguageButtons(false);
     console.error(error);
-    setStage("kernel", "error");
-    setStage("core", "error");
-    setStage("tui", "error");
+    startup.abort();
+    const failedDownload = [...stages.values()].some(stage => stage.state === "error");
+    for (const [name, { state }] of stages) {
+      if (state === "active" && !failedDownload) setStage(name, "error");
+      else if (["downloading", "checking", "active"].includes(state)) setStage(name, "cancelled");
+    }
+    void kernel?.stop({ reason: "startup failed" });
+    if (distroUrl) URL.revokeObjectURL(distroUrl);
     showError("errors.startTitle", error instanceof Error ? error.message : String(error));
   } finally {
     restartButton.disabled = false;
@@ -460,6 +515,8 @@ terminalObserver.observe(terminalElement);
 
 window.addEventListener("beforeunload", () => {
   disposed = true;
+  startup.abort();
+  if (distroUrl) URL.revokeObjectURL(distroUrl);
   terminalObserver.disconnect();
   languageWatcherCleanup?.();
   terminalCleanup?.();
