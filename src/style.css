@@ -265,6 +265,37 @@ button {
   line-height: 1.5;
 }
 
+.shortcuts,
+.show-shortcuts .stage-list {
+  display: none;
+}
+
+.show-shortcuts .shortcuts {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.shortcuts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shortcuts kbd {
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.shortcuts dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: right;
+}
+
 .stage-list {
   display: grid;
   gap: 0;

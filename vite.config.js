@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { defineConfig } from "vite";
 
+import { readLocalCore } from "./scripts/local-core.mjs";
+
 const releaseVersions = JSON.parse(
   readFileSync(new URL("./versions.json", import.meta.url), "utf8"),
 );
@@ -35,6 +37,27 @@ function releaseProxy() {
 
 export default defineConfig({
   base: "./",
+  plugins: [{
+    name: "local-mihomo",
+    configureServer(server) {
+      // Run before the GitHub proxy, keeping the browser's checksum check.
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url !== mihomoReleasePath || !["GET", "HEAD"].includes(req.method)) {
+          return next();
+        }
+        try {
+          const bytes = await readLocalCore(mihomoRelease.version);
+          if (!bytes) return next();
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Content-Length", bytes.length);
+          res.setHeader("Cache-Control", "no-store");
+          res.end(bytes);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+  }],
   optimizeDeps: {
     exclude: ["unkernel"],
   },

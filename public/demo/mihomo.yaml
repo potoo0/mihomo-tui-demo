@@ -1,4 +1,3 @@
-# Local-only demonstration core. Nothing here reaches a real proxy provider.
 mixed-port: 17892
 external-controller: 127.0.0.1:19093
 allow-lan: false
@@ -11,11 +10,11 @@ profile:
   store-fake-ip: false
 dns:
   enable: false
-
 proxies:
-  - { name: Demo Direct A, type: direct }
-  - { name: Demo Direct B, type: direct }
-
+- name: Demo Direct A
+  type: direct
+- name: Demo Direct B
+  type: direct
 proxy-providers:
   Demo Provider:
     type: file
@@ -27,23 +26,28 @@ proxy-providers:
       timeout: 1500
       lazy: true
       expected-status: 200
-
 proxy-groups:
-  - name: Demo Route
-    type: select
-    proxies: [Demo Direct A, Demo Direct B, DIRECT, REJECT]
-    use: [Demo Provider]
-  - name: Demo Backup
-    type: select
-    proxies: [Demo Direct B, Demo Direct A, DIRECT]
-
+- name: Demo Route
+  type: select
+  proxies:
+  - Demo Direct A
+  - Demo Direct B
+  - DIRECT
+  - REJECT
+  use:
+  - Demo Provider
+- name: Demo Backup
+  type: select
+  proxies:
+  - Demo Direct B
+  - Demo Direct A
+  - DIRECT
 rule-providers:
   Demo Rules:
     type: file
     behavior: classical
     format: yaml
     path: ./rules/demo.yaml
-
 rules:
-  - RULE-SET,Demo Rules,Demo Route
-  - MATCH,Demo Backup
+- RULE-SET,Demo Rules,Demo Route
+- MATCH,Demo Backup

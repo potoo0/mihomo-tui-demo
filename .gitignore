@@ -3,3 +3,5 @@ dist/
 .wrangler/
 public/alpine.erofs
 public/mihomo-tui.tar.gz.bin
+
+.cache/

@@ -4,7 +4,7 @@ import { MemoryFs, checkSupport, createKernel } from "unkernel/web";
 
 import "@xterm/xterm/css/xterm.css";
 import releaseVersions from "../versions.json";
-import { GUEST_ENV, SETUP_SCRIPT, TUI_COMMAND } from "./guest-runtime.js";
+import { CONFIG_DIR, GUEST_ENV, RUNTIME_FILE, SETUP_SCRIPT, TUI_COMMAND, createDemoUser } from "./guest-runtime.js";
 import { applyTranslations, currentLanguage, setLanguage, t } from "./i18n.js";
 import "./style.css";
 
@@ -20,6 +20,7 @@ const ASSETS = {
 const terminalElement = document.querySelector("#terminal");
 const terminalCard = document.querySelector("#terminal-card");
 const focusHint = document.querySelector("#focus-hint");
+const statusCard = document.querySelector(".status-card");
 const statusOrb = document.querySelector("#status-orb");
 const statusTitle = document.querySelector("#status-title");
 const statusDetail = document.querySelector("#status-detail");
@@ -51,6 +52,7 @@ function renderStatus() {
   statusDetail.textContent = statusState.detailKey
     ? t(statusState.detailKey, statusState.detailVariables)
     : statusState.detailText;
+  statusCard.classList.toggle("show-shortcuts", statusState.detailKey === "status.readyDetail");
   statusOrb.dataset.mode = statusState.mode;
   terminalState.textContent = t(`terminal.${statusState.mode}`);
   terminalState.dataset.mode = statusState.mode;
@@ -110,7 +112,6 @@ let kernel;
 let pty;
 let terminalCleanup;
 let disposed = false;
-let guestFs;
 let languageWatcherCleanup;
 
 function assetUrl(path) {
@@ -180,20 +181,20 @@ async function loadGuestFiles() {
     fetchText(ASSETS.ruleProvider),
   ]);
 
-  guestFs = new MemoryFs({
+  const guestFs = new MemoryFs({
     "mihomo-tui.tar.gz.bin": tui,
     demo: {
       "mihomo.yaml": mihomoConfig,
-      "tui.yaml": tuiConfig,
       fixtures: {
         "proxy-provider.yaml": proxyProvider,
         "rule-provider.yaml": ruleProvider,
       },
     },
   });
+  const configFs = new MemoryFs({ "config.yaml": tuiConfig });
   languageWatcherCleanup?.();
-  languageWatcherCleanup = watchTuiLanguage(guestFs);
-  return guestFs;
+  languageWatcherCleanup = watchTuiLanguage(configFs);
+  return { guestFs, configFs };
 }
 
 function sha256Hex(buffer) {
@@ -235,15 +236,14 @@ function runtimeConfigLanguage(raw) {
 }
 
 function watchTuiLanguage(fs) {
-  const runtimePath = "demo/tui.runtime.yaml";
   let timer;
   let stopped = false;
 
   const synchronize = () => {
-    if (stopped || !fs.exists(runtimePath)) return;
+    if (stopped || !fs.exists(RUNTIME_FILE)) return;
     let language;
     try {
-      language = runtimeConfigLanguage(fs.readText(runtimePath));
+      language = runtimeConfigLanguage(fs.readText(RUNTIME_FILE));
     } catch {
       return;
     }
@@ -279,6 +279,17 @@ function terminalSize() {
 
 function bindTerminal(session) {
   terminalReset();
+  // The PTY starts a shell first. Wait for the TUI to enter its alternate screen.
+  let started = false;
+  const bufferSubscription = terminal.buffer.onBufferChange(({ type }) => {
+    if (type === "alternate") {
+      started = true;
+      setStage("tui", "done");
+      setStatus("status.readyTitle", "status.readyDetail", "ready");
+    } else if (started) {
+      setStatus("status.readyTitle", "status.shellDetail", "ready");
+    }
+  });
   const dataSubscription = terminal.onData((data) => {
     void session.write(data);
   });
@@ -287,6 +298,7 @@ function bindTerminal(session) {
   });
 
   terminalCleanup = () => {
+    bufferSubscription.dispose();
     dataSubscription.dispose();
     resizeSubscription.dispose();
   };
@@ -306,12 +318,14 @@ function bindTerminal(session) {
     }
   })();
 
-  void session.ended.then(({ type, code }) => {
+  void session.ended.then(({ type, code, signal }) => {
     if (disposed) return;
     terminalCleanup?.();
     terminalCleanup = undefined;
-    setStatus("status.endedTitle", "status.endedDetail", "idle");
-    writeSystem(`\r\n${t("system.tuiExited", { type, code })}`, "muted");
+    const failed = !started || type !== "exit" || code !== 0;
+    if (failed) setStage("tui", "error");
+    setStatus("status.endedTitle", "status.endedDetail", failed ? "error" : "idle");
+    writeSystem(`\r\n${t("system.tuiExited", { type, code: code ?? signal ?? "?" })}`, failed ? "error" : "muted");
   });
 }
 
@@ -346,7 +360,7 @@ async function startDemo() {
     }
 
     setStatus("status.downloadTitle", "status.downloadDetail");
-    const guestFiles = await loadGuestFiles();
+    const { guestFs, configFs } = await loadGuestFiles();
 
     setStatus("status.kernelTitle", "status.kernelDetail");
 
@@ -355,7 +369,8 @@ async function startDemo() {
       memoryMiB: 200,
       memoryFallbackMiB: [160],
       mounts: {
-        "/demo": guestFiles,
+        "/demo": guestFs,
+        [CONFIG_DIR]: configFs,
       },
       onProgress(progress) {
         if (progress.stage === "download" || progress.stage === "compile") {
@@ -366,6 +381,7 @@ async function startDemo() {
       },
     });
 
+    await createDemoUser(kernel);
     setStage("kernel", "done");
     setStage("core", "active");
     setStatus("status.coreTitle", "status.coreDownloadDetail");
@@ -376,11 +392,12 @@ async function startDemo() {
 
     setStatus("status.coreTitle", "status.coreDetailLong");
     const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
+      user: "demo",
       env: GUEST_ENV,
       timeout: 45_000,
     });
     if (setup.exitCode !== 0) {
-      const detail = setup.stderr.trim() || setup.stdout.trim() || t("errors.setupFailed");
+      const detail = [setup.stdout, setup.stderr].join("\n").trim() || t("errors.setupFailed");
       throw new Error(detail);
     }
 
@@ -391,11 +408,10 @@ async function startDemo() {
     const size = terminalSize();
     pty = await kernel.spawn("sh", ["-lc", TUI_COMMAND], {
       ...size,
+      user: "demo",
       env: GUEST_ENV,
     });
     bindTerminal(pty);
-    setStage("tui", "done");
-    setStatus("status.readyTitle", "status.readyDetail", "ready");
     terminal.focus();
     focusHint.classList.add("is-hidden");
   } catch (error) {

@@ -1,9 +1,14 @@
+import xterm from "@xterm/headless";
+import assert from "node:assert/strict";
+import { stripVTControlCharacters } from "node:util";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { MemoryFs, createKernel } from "unkernel/node";
 
-import { GUEST_ENV, SETUP_SCRIPT, TUI_COMMAND } from "../src/guest-runtime.js";
+import { CONFIG_DIR, GUEST_ENV, RUNTIME_FILE, SETUP_SCRIPT, TUI_COMMAND, createDemoUser } from "../src/guest-runtime.js";
+
+import { readLocalCore } from "./local-core.mjs";
 
 const root = new URL("../public/", import.meta.url);
 const distro = new URL("alpine.erofs", root);
@@ -35,7 +40,6 @@ try {
     "mihomo-tui.tar.gz.bin": tuiArchive,
     demo: {
       "mihomo.yaml": mihomoConfig,
-      "tui.yaml": tuiConfig,
       fixtures: {
         "proxy-provider.yaml": proxyProvider,
         "rule-provider.yaml": ruleProvider,
@@ -43,21 +47,27 @@ try {
     },
   });
 
+  const configFs = new MemoryFs({ "config.yaml": tuiConfig });
   kernel = await createKernel({
     distro,
     memoryMiB,
     memoryFallbackMiB,
     mounts: {
       "/demo": demoFs,
+      [CONFIG_DIR]: configFs,
     },
   });
 
-  console.log(`Downloading pinned mihomo ${mihomoRelease.version}...`);
-  const mihomoResponse = await fetch(mihomoUrl, { redirect: "follow" });
-  if (!mihomoResponse.ok) {
-    throw new Error(`mihomo download returned HTTP ${mihomoResponse.status}`);
+  await createDemoUser(kernel);
+  let mihomo = await readLocalCore(mihomoRelease.version);
+  if (!mihomo) {
+    console.log(`Downloading pinned mihomo ${mihomoRelease.version}...`);
+    const response = await fetch(mihomoUrl, { redirect: "follow" });
+    if (!response.ok) {
+      throw new Error(`mihomo download returned HTTP ${response.status}`);
+    }
+    mihomo = new Uint8Array(await response.arrayBuffer());
   }
-  const mihomo = new Uint8Array(await mihomoResponse.arrayBuffer());
   const actualSha256 = createHash("sha256").update(mihomo).digest("hex");
   if (actualSha256 !== mihomoRelease.sha256) {
     throw new Error(
@@ -66,13 +76,14 @@ try {
   }
   demoFs.writeFile("mihomo.gz.bin", mihomo);
 
-  console.log("Starting released mihomo core and fixtures...");
+  console.log("Starting mihomo core and fixtures...");
   const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
+    user: "demo",
     env: GUEST_ENV,
     timeout: startupTimeoutMs,
   });
   if (setup.exitCode !== 0) {
-    throw new Error(setup.stderr.trim() || setup.stdout.trim() || "setup failed");
+    throw new Error([setup.stdout, setup.stderr].join("\n").trim() || "setup failed");
   }
 
   const versionResponse = await kernel.fetch("http://127.0.0.1:19093/version");
@@ -82,49 +93,45 @@ try {
   const version = await versionResponse.json();
   console.log(`Mihomo API ready: ${version.version}`);
 
-  console.log("Starting released mihomo-tui in a guest PTY...");
+  console.log("Starting mihomo-tui in a guest PTY...");
   tui = await kernel.spawn("sh", ["-lc", TUI_COMMAND], {
     cols: 120,
     rows: 40,
+    user: "demo",
     env: GUEST_ENV,
   });
 
   const reader = tui.output.getReader();
+  const terminal = new xterm.Terminal({ cols: 120, rows: 40, allowProposedApi: true });
+  function screen() {
+    const buffer = terminal.buffer.active;
+    return Array.from({ length: terminal.rows }, (_, i) =>
+      buffer.getLine(buffer.baseY + i)?.translateToString(true)).join("\n");
+  }
   const chunks = [];
-  let outputBytes = 0;
+
   const outputLoop = (async () => {
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        terminal.write(value);
         chunks.push(value);
-        outputBytes += value.length;
       }
     } catch {
       // Closing the PTY ends the output stream.
     }
   })();
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline && outputBytes < 4_096) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-
-  if (outputBytes === 0) {
-    throw new Error("mihomo-tui produced no terminal output");
-  }
-  console.log(`TUI PTY ready: ${outputBytes} bytes of terminal output`);
-
-  await tui.write("L");
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await expectScreen("", /Demo Standard\s*·\s*\S+ 前应用/);
+  await expectScreen("L", /English/);
   await tui.write("\x1b[A");
   await tui.write("\r");
 
-  const runtimePath = "demo/tui.runtime.yaml";
   const runtimeDeadline = Date.now() + 4_000;
   let language;
   while (Date.now() < runtimeDeadline) {
-    if (demoFs.exists(runtimePath)) {
-      const match = /^\s+language:\s*(en|zh-CN)\s*$/m.exec(demoFs.readText(runtimePath));
+    if (configFs.exists(RUNTIME_FILE)) {
+      const match = /^\s+language:\s*(en|zh-CN)\s*$/m.exec(configFs.readText(RUNTIME_FILE));
       language = match?.[1];
       if (language) break;
     }
@@ -134,6 +141,95 @@ try {
     throw new Error(`TUI language sidecar was not updated: ${language ?? "missing"}`);
   }
   console.log("TUI language sidecar synchronized: en");
+
+  function expectScreen(input, pattern) {
+    return expectOutput(input, pattern, screen);
+  }
+
+  function recentOutput() {
+    return stripVTControlCharacters(Buffer.concat(chunks).toString());
+  }
+
+  async function expectOutput(input, pattern, read = recentOutput) {
+    chunks.length = 0;
+    if (input) await tui.write(input);
+    const deadline = Date.now() + 15_000;
+    let output;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      output = read();
+      const match = output.match(pattern);
+      if (match) return match[0];
+    }
+    throw new Error(`Expected ${pattern} after ${input}, got ${output.trim().slice(0, 1500)}`);
+  }
+
+  async function applyProfile(advanced, debug = advanced) {
+    await expectOutput("\r", /providers\/demo\.yaml/);
+    await expectOutput("\r", /Profile\s*applied/);
+    await expectOutput("q", /Configuration:\s*Applied/);
+
+    await verifyConfig(advanced, debug);
+  }
+
+  async function verifyConfig(advanced, debug = advanced) {
+    const api = async (path) => {
+      const response = await kernel.fetch(`http://127.0.0.1:19093/${path}`);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const config = await api("configs");
+    assert.equal(config["log-level"], debug ? "debug" : "info");
+    const { proxies } = await api("proxies");
+    assert.equal(Boolean(proxies["Custom Direct"]), advanced);
+    assert.equal(Boolean(proxies["Custom Route"]), advanced);
+    const { rules } = await api("rules");
+    assert.equal(rules.filter(rule => rule.proxy === "Custom Route").length, advanced ? 3 : 0);
+    if (advanced) {
+      assert.equal(rules[0].payload, "19093");
+      assert.equal(proxies["Custom Route"].now, "Custom Direct");
+    }
+    console.log(`Verified Core settings (custom routing=${advanced}, debug=${debug})`);
+  }
+
+  await expectScreen("", /Demo Standard\s*·\s*applied/);
+  await expectScreen("x", /Stopped/);
+  const pid = await expectScreen("s", /Running \(PID \d+\)/);
+  await verifyConfig(false);
+  await expectScreen("\t", /Name:\s*Demo Advanced/);
+  await applyProfile(true);
+  await expectScreen("\x1b[Z", /Profile\s+Demo Advanced/);
+  const oldPid = pid.match(/\d+/)[0];
+  await expectScreen("r", new RegExp(`Running \\(PID (?!${oldPid}\\))\\d+\\)`));
+  console.log("TUI stop, start and restart passed");
+  await verifyConfig(true);
+  await expectScreen("\t", /Name:\s*Demo Advanced/);
+
+  // Unbind Debug Mode, leaving Custom Routing, then bind it again.
+  for (const debug of [false, true]) {
+    await expectOutput("o", /Override\s*bindings/);
+    if (debug) await tui.write("\x1b[B");
+    await tui.write(" ");
+    await expectScreen("\r", /Configuration:\s*Applied/);
+    await applyProfile(true, debug);
+  }
+  await expectScreen("\x1b[B", /Name:\s*Demo Standard/);
+  await applyProfile(false);
+  await expectOutput("q", /CLI: mihomo-tui core/);
+  await expectOutput("whoami; command -v mihomo-tui\r", /demo\s+\/home\/demo\/\.local\/bin\/mihomo-tui/);
+  await expectOutput("sudo id -u\r", /[Pp]assword.*:/);
+  await expectOutput("demo\r", /(?:^|\n)0\r?\n/);
+  console.log("Guest demo authenticated with sudo");
+  const running = /Mihomo: Running \(PID \d+\)/;
+  const before = await expectOutput("mihomo-tui core status\r", running);
+  const after = await expectOutput("mihomo-tui core restart\r", running);
+  if (before === after) throw new Error("Core restart did not change PID");
+  await expectOutput("mihomo-tui core stop\r", /Mihomo: Stopped/);
+  await expectOutput("mihomo-tui core install\r", /requires manage.mode: service/);
+  await expectOutput("mihomo-tui core start\r", running);
+  await expectOutput("mihomo-tui\r", /Data directory/);
+  console.log("Direct CLI status, restart, stop, service refusal and start passed");
+  terminal.dispose();
   await reader.cancel();
   await outputLoop;
 } finally {
