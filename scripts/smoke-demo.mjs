@@ -11,6 +11,7 @@ import {
   TUI_ARCHIVE,
   createDemoUser,
   loadGuestFiles,
+  readAlpineVersion,
   setupGuest,
   spawnTui,
   writeTuiLanguage,
@@ -44,6 +45,9 @@ try {
     mounts,
   });
 
+  const alpineVersion = await readAlpineVersion(kernel);
+  assert.match(alpineVersion, /^\d+\.\d+/, "Expected a version in /etc/alpine-release");
+  console.log("Alpine Linux", alpineVersion);
   await createDemoUser(kernel);
   let mihomo = await readLocalCore(mihomoRelease.version);
   if (!mihomo) {

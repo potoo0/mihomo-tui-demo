@@ -283,6 +283,12 @@
   color: var(--color-base-content);
 }
 
+.stage-item [data-release-version] {
+  display: inline-block;
+  color: var(--muted);
+  font: 11px var(--font-mono);
+}
+
 .stage-item small {
   margin-top: 3px;
   font-family: "SFMono-Regular", "Cascadia Code", monospace;
@@ -535,6 +541,10 @@
 }
 
 @media (max-width: 960px) {
+  .stage-item [data-release-version] {
+    display: block;
+  }
+
   .runtime-badge {
     display: none;
   }

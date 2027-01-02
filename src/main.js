@@ -9,6 +9,7 @@ import {
   TUI_ARCHIVE,
   createDemoUser,
   loadGuestFiles,
+  readAlpineVersion,
   setupGuest,
   spawnTui,
   writeTuiLanguage,
@@ -43,14 +44,14 @@ for (const element of document.querySelectorAll("[data-release-version]")) {
 
 function renderGitInfo() {
   const info = __DEMO_GIT__;
-  if (!info) return;
+  const repository = "https://github.com/potoo0/mihomo-tui-demo";
   const badge = document.querySelector(".git-info");
   const branch = badge.querySelector(".git-branch");
   const commit = badge.querySelector(".git-commit");
   branch.hidden = !info.branch;
   branch.querySelector("span").textContent = info.branch;
-  commit.href = `https://github.com/potoo0/mihomo-tui-demo/commit/${info.sha}`;
-  commit.textContent = info.sha.slice(0, 7);
+  commit.href = info.sha ? `${repository}/commit/${info.sha}` : repository;
+  commit.textContent = info.sha.slice(0, 7) || "GitHub";
   badge.querySelector(".git-dirty").hidden = !info.dirty;
   badge.title = [
     "mihomo-tui-demo", info.branch, info.sha,
@@ -397,6 +398,8 @@ async function bootGuest(alpine, files) {
     signal: startup.signal,
     mounts,
   });
+  const alpineVersion = await readAlpineVersion(kernel);
+  document.querySelector('[data-release-version="alpine"]').textContent = alpineVersion;
   await createDemoUser(kernel);
   startup.signal.throwIfAborted();
   setStage("kernel", "done");

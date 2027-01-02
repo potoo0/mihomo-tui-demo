@@ -41,6 +41,16 @@ export async function loadGuestFiles(readAsset) {
   return { guestFs, configFs, mounts: { "/demo": guestFs, [CONFIG_DIR]: configFs } };
 }
 
+export async function readAlpineVersion(kernel) {
+  try {
+    const result = await kernel.exec("cat", ["/etc/alpine-release"], { timeout: 2_000 });
+    return result.exitCode === 0 ? result.stdout.trim() : "";
+  } catch {
+    // Missing version metadata should not prevent the guest from starting.
+    return "";
+  }
+}
+
 export async function createDemoUser(kernel) {
   const result = await kernel.exec("sh", ["/demo/demo/create-user.sh"], { user: "root" });
   if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout);

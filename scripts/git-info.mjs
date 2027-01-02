@@ -8,23 +8,34 @@ function git(...args) {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
-    // Workers Builds supplies the commit and branch even without a local checkout.
+    // CI builds can supply metadata without a local checkout.
     return "";
   }
 }
 
 export function gitInfo() {
   const { WORKERS_CI, WORKERS_CI_BRANCH, WORKERS_CI_COMMIT_SHA } = process.env;
-  const [head, date, subject] = git("log", "-1", "--format=%H%n%cI%n%s").split("\n");
-  const sha = WORKERS_CI_COMMIT_SHA || head;
-  if (!/^[a-f0-9]{40}$/i.test(sha)) return null;
-
+  const [commit, date, subject] = git("log", "-1", "--format=%H%n%cI%n%s").split("\n");
+  const head = commit || git("rev-parse", "--verify", "HEAD");
+  const ciSha = WORKERS_CI_COMMIT_SHA?.trim().toLowerCase();
+  const validCiSha = /^[a-f0-9]{7,40}$/.test(ciSha ?? "");
+  // Prefer the full checkout hash when CI only supplies its prefix.
+  const sha = validCiSha && !head.startsWith(ciSha) ? ciSha : head;
+  const branch = WORKERS_CI_BRANCH?.trim() || (sha === head ? git("branch", "--show-current") : "");
   const local = !WORKERS_CI && !WORKERS_CI_COMMIT_SHA && !WORKERS_CI_BRANCH;
+
+  if (sha) {
+    console.info(`[git] ${sha.slice(0, 7)} (${validCiSha ? "WORKERS_CI_COMMIT_SHA" : "git HEAD"})`);
+  } else {
+    const reason = ciSha ? "invalid" : "missing";
+    console.warn(`[git] WORKERS_CI_COMMIT_SHA is ${reason} and git HEAD is unavailable. Showing repository link.`);
+  }
+
   return {
     sha,
-    branch: WORKERS_CI_BRANCH || (sha === head ? git("branch", "--show-current") : ""),
+    branch,
     date: sha === head ? date : undefined,
     subject: sha === head ? subject : undefined,
-    dirty: local && Boolean(git("status", "--porcelain")),
+    dirty: local && Boolean(sha) && Boolean(git("status", "--porcelain")),
   };
 }
