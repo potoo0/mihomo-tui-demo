@@ -10,6 +10,12 @@ profile:
   store-fake-ip: false
 dns:
   enable: false
+hosts:
+  api.example.com: 127.0.0.1
+  stream.example.com: 127.0.0.1
+  download.example.com: 127.0.0.1
+  chat.example.org: 127.0.0.1
+  ads.example.org: 127.0.0.1
 proxies:
 - name: Demo Direct A
   type: direct
@@ -49,5 +55,8 @@ rule-providers:
     format: yaml
     path: ./rules/demo.yaml
 rules:
+- DOMAIN,ads.example.org,REJECT
+- DOMAIN,stream.example.com,Demo Route
+- DOMAIN,download.example.com,Demo Backup
 - RULE-SET,Demo Rules,Demo Route
 - MATCH,Demo Backup

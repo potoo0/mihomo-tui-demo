@@ -4,9 +4,16 @@ import { stripVTControlCharacters } from "node:util";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { MemoryFs, createKernel } from "unkernel/node";
+import { createKernel } from "unkernel/node";
 
-import { CONFIG_DIR, GUEST_ENV, RUNTIME_FILE, SETUP_SCRIPT, TUI_COMMAND, createDemoUser } from "../src/guest-runtime.js";
+import {
+  RUNTIME_FILE,
+  createDemoUser,
+  loadGuestFiles,
+  setupGuest,
+  spawnTui,
+  writeTuiLanguage,
+} from "../src/guest-runtime.js";
 
 import { readLocalCore } from "./local-core.mjs";
 
@@ -19,7 +26,6 @@ const mihomoRelease = versions.mihomo;
 const mihomoUrl =
   `https://github.com/MetaCubeX/mihomo/releases/download/` +
   `${mihomoRelease.version}/mihomo-linux-arm64-${mihomoRelease.version}.gz`;
-const startupTimeoutMs = 45_000;
 const memoryMiB = Number(process.env.DEMO_MEMORY_MIB ?? 200);
 const memoryFallbackMiB = [160].filter((size) => size < memoryMiB);
 
@@ -28,34 +34,12 @@ let tui;
 
 try {
   console.log("Booting pinned Alpine image through unkernel...");
-  const [tuiArchive, mihomoConfig, tuiConfig, proxyProvider, ruleProvider] =
-    await Promise.all([
-      readFile(new URL("mihomo-tui.tar.gz.bin", root)),
-      readFile(new URL("demo/mihomo.yaml", root), "utf8"),
-      readFile(new URL("demo/tui.yaml", root), "utf8"),
-      readFile(new URL("demo/fixtures/proxy-provider.yaml", root), "utf8"),
-      readFile(new URL("demo/fixtures/rule-provider.yaml", root), "utf8"),
-    ]);
-  const demoFs = new MemoryFs({
-    "mihomo-tui.tar.gz.bin": tuiArchive,
-    demo: {
-      "mihomo.yaml": mihomoConfig,
-      fixtures: {
-        "proxy-provider.yaml": proxyProvider,
-        "rule-provider.yaml": ruleProvider,
-      },
-    },
-  });
-
-  const configFs = new MemoryFs({ "config.yaml": tuiConfig });
+  const { guestFs, configFs, mounts } = await loadGuestFiles(path => readFile(new URL(path, root)));
   kernel = await createKernel({
     distro,
     memoryMiB,
     memoryFallbackMiB,
-    mounts: {
-      "/demo": demoFs,
-      [CONFIG_DIR]: configFs,
-    },
+    mounts,
   });
 
   await createDemoUser(kernel);
@@ -74,14 +58,10 @@ try {
       `mihomo checksum mismatch: expected ${mihomoRelease.sha256}, got ${actualSha256}`,
     );
   }
-  demoFs.writeFile("mihomo.gz.bin", mihomo);
+  guestFs.writeFile("mihomo.gz.bin", mihomo);
 
   console.log("Starting mihomo core and fixtures...");
-  const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
-    user: "demo",
-    env: GUEST_ENV,
-    timeout: startupTimeoutMs,
-  });
+  const setup = await setupGuest(kernel);
   if (setup.exitCode !== 0) {
     throw new Error([setup.stdout, setup.stderr].join("\n").trim() || "setup failed");
   }
@@ -94,12 +74,7 @@ try {
   console.log(`Mihomo API ready: ${version.version}`);
 
   console.log("Starting mihomo-tui in a guest PTY...");
-  tui = await kernel.spawn("sh", ["-lc", TUI_COMMAND], {
-    cols: 120,
-    rows: 40,
-    user: "demo",
-    env: GUEST_ENV,
-  });
+  tui = await spawnTui(kernel, { cols: 120, rows: 40 });
 
   const reader = tui.output.getReader();
   const terminal = new xterm.Terminal({ cols: 120, rows: 40, allowProposedApi: true });
@@ -165,19 +140,46 @@ try {
   }
 
   async function applyProfile(advanced, debug = advanced) {
-    await expectOutput("\r", /providers\/demo\.yaml/);
+    await expectScreen("\r", /stream\.example\.com:\s*127\.0\.0\.1/);
     await expectOutput("\r", /Profile\s*applied/);
     await expectOutput("q", /Configuration:\s*Applied/);
 
     await verifyConfig(advanced, debug);
   }
 
+  async function api(path, method = "GET") {
+    const response = await kernel.fetch(`http://127.0.0.1:19093/${path}`, { method });
+    if (method === "DELETE") {
+      assert.equal(response.status, 204);
+      return;
+    }
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  async function verifyTraffic(advanced, closedId) {
+    const routes = [
+      ["stream.example.com", "Demo Route"],
+      ["download.example.com", "Demo Backup"],
+      ["chat.example.org", "Demo Route"],
+    ];
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      const { connections } = await api("connections");
+      const active = routes.map(([host, group]) => connections?.find(c =>
+        c.metadata.host === host && c.id !== closedId && c.download > 0 &&
+        c.chains.includes(advanced ? "Custom Route" : group)
+      ));
+      if (active.every(Boolean)) {
+        for (const c of active) assert.equal(c.metadata.destinationIP, "127.0.0.1");
+        return active[0].id;
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    throw new Error("Expected active stream, download and chat connections on the selected routes");
+  }
+
   async function verifyConfig(advanced, debug = advanced) {
-    const api = async (path) => {
-      const response = await kernel.fetch(`http://127.0.0.1:19093/${path}`);
-      assert.equal(response.status, 200);
-      return response.json();
-    };
     const config = await api("configs");
     assert.equal(config["log-level"], debug ? "debug" : "info");
     const { proxies } = await api("proxies");
@@ -193,6 +195,11 @@ try {
   }
 
   await expectScreen("", /Demo Standard\s*·\s*applied/);
+  await expectScreen("2", /stream\.example\.com/);
+  await expectScreen("5", /ads\.example\.org.*REJECT/);
+  await expectScreen("", /api\.example\.com/);
+  await verifyTraffic(false);
+  await expectScreen("7", /Demo Standard\s*·\s*applied/);
   await expectScreen("x", /Stopped/);
   const pid = await expectScreen("s", /Running \(PID \d+\)/);
   await verifyConfig(false);
@@ -203,6 +210,10 @@ try {
   await expectScreen("r", new RegExp(`Running \\(PID (?!${oldPid}\\))\\d+\\)`));
   console.log("TUI stop, start and restart passed");
   await verifyConfig(true);
+  const streamId = await verifyTraffic(true);
+  await api(`connections/${streamId}`, "DELETE");
+  await verifyTraffic(true, streamId);
+  console.log("Connections, Logs, Advanced routing and automatic reconnection passed");
   await expectScreen("\t", /Name:\s*Demo Advanced/);
 
   // Unbind Debug Mode, leaving Custom Routing, then bind it again.
@@ -215,19 +226,36 @@ try {
   }
   await expectScreen("\x1b[B", /Name:\s*Demo Standard/);
   await applyProfile(false);
-  await expectOutput("q", /CLI: mihomo-tui core/);
+  await expectOutput("q", /CLI: ↑/);
+  const running = /Mihomo: Running \(PID \d+\)/;
+  const inputLine = () => {
+    const buffer = terminal.buffer.active;
+    return buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true) ?? "";
+  };
+  await expectOutput("\x1b[A", /mihomo-tui core status$/, inputLine);
+  await expectOutput("\x1b[A", /mihomo-tui core --help$/, inputLine);
+  await expectOutput("\x1b[B", /mihomo-tui core status$/, inputLine);
+  const before = await expectOutput("\r", running);
+  console.log("Shell history navigation and Core status passed");
   await expectOutput("whoami; command -v mihomo-tui\r", /demo\s+\/home\/demo\/\.local\/bin\/mihomo-tui/);
   await expectOutput("sudo id -u\r", /[Pp]assword.*:/);
   await expectOutput("demo\r", /(?:^|\n)0\r?\n/);
   console.log("Guest demo authenticated with sudo");
-  const running = /Mihomo: Running \(PID \d+\)/;
-  const before = await expectOutput("mihomo-tui core status\r", running);
   const after = await expectOutput("mihomo-tui core restart\r", running);
   if (before === after) throw new Error("Core restart did not change PID");
   await expectOutput("mihomo-tui core stop\r", /Mihomo: Stopped/);
   await expectOutput("mihomo-tui core install\r", /requires manage.mode: service/);
   await expectOutput("mihomo-tui core start\r", running);
-  await expectOutput("mihomo-tui\r", /Data directory/);
+  // A saved runtime language takes precedence over the base config.
+  const saved = configFs.readText(RUNTIME_FILE);
+  await writeTuiLanguage(kernel, "zh-CN");
+  await expectScreen("mihomo-tui\r", /配置方案\s+Demo Standard/);
+  await expectOutput("q", /normal/, () => terminal.buffer.active.type);
+  await writeTuiLanguage(kernel, "en");
+  assert.equal(configFs.readText(RUNTIME_FILE), saved);
+  await expectOutput("\x1b[A", /mihomo-tui$/, inputLine);
+  await expectScreen("\r", /Data directory/);
+  console.log("Guest language changes preserved the other runtime settings");
   console.log("Direct CLI status, restart, stop, service refusal and start passed");
   terminal.dispose();
   await reader.cancel();

@@ -1,26 +1,23 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { MemoryFs, checkSupport, createKernel } from "unkernel/web";
+import { checkSupport, createKernel } from "unkernel/web";
 
 import "@xterm/xterm/css/xterm.css";
 import releaseVersions from "../versions.json";
-import { CONFIG_DIR, GUEST_ENV, RUNTIME_FILE, SETUP_SCRIPT, TUI_COMMAND, createDemoUser } from "./guest-runtime.js";
+import {
+  RUNTIME_FILE,
+  createDemoUser,
+  loadGuestFiles,
+  setupGuest,
+  spawnTui,
+  writeTuiLanguage,
+} from "./guest-runtime.js";
 import { applyTranslations, currentLanguage, setLanguage, t } from "./i18n.js";
 import "./style.css";
-
-const ASSETS = {
-  tui: "mihomo-tui.tar.gz.bin",
-  distro: "alpine.erofs",
-  mihomoConfig: "demo/mihomo.yaml",
-  tuiConfig: "demo/tui.yaml",
-  proxyProvider: "demo/fixtures/proxy-provider.yaml",
-  ruleProvider: "demo/fixtures/rule-provider.yaml",
-};
 
 const terminalElement = document.querySelector("#terminal");
 const terminalCard = document.querySelector("#terminal-card");
 const focusHint = document.querySelector("#focus-hint");
-const statusCard = document.querySelector(".status-card");
 const statusOrb = document.querySelector("#status-orb");
 const statusTitle = document.querySelector("#status-title");
 const statusDetail = document.querySelector("#status-detail");
@@ -30,6 +27,7 @@ const errorTitle = document.querySelector("#error-title");
 const errorDetail = document.querySelector("#error-detail");
 const restartButton = document.querySelector("#restart-button");
 const errorRestartButton = document.querySelector("#error-restart-button");
+const languageButtons = document.querySelectorAll("[data-lang]");
 const fullscreenButton = document.querySelector("#fullscreen-button");
 const stageElements = new Map(
   [...document.querySelectorAll("[data-stage]")].map((element) => [element.dataset.stage, element]),
@@ -52,7 +50,6 @@ function renderStatus() {
   statusDetail.textContent = statusState.detailKey
     ? t(statusState.detailKey, statusState.detailVariables)
     : statusState.detailText;
-  statusCard.classList.toggle("show-shortcuts", statusState.detailKey === "status.readyDetail");
   statusOrb.dataset.mode = statusState.mode;
   terminalState.textContent = t(`terminal.${statusState.mode}`);
   terminalState.dataset.mode = statusState.mode;
@@ -113,6 +110,7 @@ let pty;
 let terminalCleanup;
 let disposed = false;
 let languageWatcherCleanup;
+let guestReady = false;
 
 function assetUrl(path) {
   return new URL(`${import.meta.env.BASE_URL}${path}`, window.location.href).href;
@@ -158,45 +156,6 @@ async function fetchAsset(path) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-async function fetchText(path) {
-  const response = await fetch(assetUrl(path));
-  if (!response.ok) {
-    throw new Error(t("errors.assetDownload", { path, status: response.status }));
-  }
-  return response.text();
-}
-
-async function loadGuestFiles() {
-  const [
-    tui,
-    mihomoConfig,
-    tuiConfig,
-    proxyProvider,
-    ruleProvider,
-  ] = await Promise.all([
-    fetchAsset(ASSETS.tui),
-    fetchText(ASSETS.mihomoConfig),
-    fetchText(ASSETS.tuiConfig),
-    fetchText(ASSETS.proxyProvider),
-    fetchText(ASSETS.ruleProvider),
-  ]);
-
-  const guestFs = new MemoryFs({
-    "mihomo-tui.tar.gz.bin": tui,
-    demo: {
-      "mihomo.yaml": mihomoConfig,
-      fixtures: {
-        "proxy-provider.yaml": proxyProvider,
-        "rule-provider.yaml": ruleProvider,
-      },
-    },
-  });
-  const configFs = new MemoryFs({ "config.yaml": tuiConfig });
-  languageWatcherCleanup?.();
-  languageWatcherCleanup = watchTuiLanguage(configFs);
-  return { guestFs, configFs };
-}
-
 function sha256Hex(buffer) {
   return [...new Uint8Array(buffer)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -235,6 +194,44 @@ function runtimeConfigLanguage(raw) {
   return undefined;
 }
 
+function updateLanguage(language) {
+  setLanguage(language);
+  applyTranslations();
+  renderStatus();
+  renderErrorPanel();
+  terminalSize();
+}
+
+function disableLanguageButtons(disabled) {
+  for (const button of languageButtons) button.disabled = disabled;
+}
+
+async function switchLanguage(language) {
+  if (language === currentLanguage()) {
+    terminal.focus();
+    return;
+  }
+  const restartTui = pty && terminal.buffer.active.type === "alternate";
+  if (pty && !restartTui) terminal.focus();
+  disableLanguageButtons(true);
+  try {
+    if (restartTui) {
+      const previous = pty;
+      pty = undefined;
+      terminalResetCleanup();
+      await previous.close();
+    }
+    if (guestReady) await writeTuiLanguage(kernel, language);
+    updateLanguage(language);
+    if (restartTui) await openTui();
+  } catch (error) {
+    setStage("tui", "error");
+    showError("errors.startTitle", error.message);
+  } finally {
+    if (!restartTui || !pty) disableLanguageButtons(false);
+  }
+}
+
 function watchTuiLanguage(fs) {
   let timer;
   let stopped = false;
@@ -248,10 +245,7 @@ function watchTuiLanguage(fs) {
       return;
     }
     if (!language || language === currentLanguage()) return;
-    setLanguage(language);
-    applyTranslations();
-    renderStatus();
-    renderErrorPanel();
+    updateLanguage(language);
   };
 
   const unsubscribe = fs.onChange(() => {
@@ -270,11 +264,12 @@ function watchTuiLanguage(fs) {
 }
 
 function terminalSize() {
-  fitAddon.fit();
-  return {
-    cols: Math.max(80, terminal.cols),
-    rows: Math.max(24, terminal.rows),
-  };
+  // Keep the PTY and xterm on the same grid, including after a language switch.
+  const fit = fitAddon.proposeDimensions();
+  const cols = Math.max(80, fit?.cols ?? terminal.cols);
+  const rows = Math.max(24, fit?.rows ?? terminal.rows);
+  terminal.resize(cols, rows);
+  return { cols, rows };
 }
 
 function bindTerminal(session) {
@@ -284,6 +279,7 @@ function bindTerminal(session) {
   const bufferSubscription = terminal.buffer.onBufferChange(({ type }) => {
     if (type === "alternate") {
       started = true;
+      disableLanguageButtons(false);
       setStage("tui", "done");
       setStatus("status.readyTitle", "status.readyDetail", "ready");
     } else if (started) {
@@ -306,22 +302,23 @@ function bindTerminal(session) {
   void (async () => {
     const reader = session.output.getReader();
     try {
-      while (!disposed) {
+      while (!disposed && pty === session) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || pty !== session) break;
         terminal.write(value);
       }
     } catch (error) {
-      if (!disposed) {
+      if (!disposed && pty === session) {
         writeSystem(t("system.outputClosed", { error: error.message }), "error");
       }
     }
   })();
 
   void session.ended.then(({ type, code, signal }) => {
-    if (disposed) return;
-    terminalCleanup?.();
-    terminalCleanup = undefined;
+    if (disposed || pty !== session) return;
+    pty = undefined;
+    disableLanguageButtons(false);
+    terminalResetCleanup();
     const failed = !started || type !== "exit" || code !== 0;
     if (failed) setStage("tui", "error");
     setStatus("status.endedTitle", "status.endedDetail", failed ? "error" : "idle");
@@ -338,6 +335,16 @@ function terminalReset() {
 function terminalResetCleanup() {
   terminalCleanup?.();
   terminalCleanup = undefined;
+}
+
+async function openTui() {
+  setStage("tui", "active");
+  setStatus("status.tuiTitle", "status.tuiDetailLong");
+
+  pty = await spawnTui(kernel, terminalSize());
+  bindTerminal(pty);
+  terminal.focus();
+  focusHint.classList.add("is-hidden");
 }
 
 async function startDemo() {
@@ -360,18 +367,16 @@ async function startDemo() {
     }
 
     setStatus("status.downloadTitle", "status.downloadDetail");
-    const { guestFs, configFs } = await loadGuestFiles();
+    const { guestFs, configFs, mounts } = await loadGuestFiles(fetchAsset);
+    languageWatcherCleanup = watchTuiLanguage(configFs);
 
     setStatus("status.kernelTitle", "status.kernelDetail");
 
     kernel = await createKernel({
-      distro: assetUrl(ASSETS.distro),
+      distro: assetUrl("alpine.erofs"),
       memoryMiB: 200,
       memoryFallbackMiB: [160],
-      mounts: {
-        "/demo": guestFs,
-        [CONFIG_DIR]: configFs,
-      },
+      mounts,
       onProgress(progress) {
         if (progress.stage === "download" || progress.stage === "compile") {
           setStatus("status.kernelTitle", "status.kernelProgress", "working", {
@@ -391,30 +396,20 @@ async function startDemo() {
     guestFs.writeFile("mihomo.gz.bin", mihomo);
 
     setStatus("status.coreTitle", "status.coreDetailLong");
-    const setup = await kernel.exec("sh", ["-lc", SETUP_SCRIPT], {
-      user: "demo",
-      env: GUEST_ENV,
-      timeout: 45_000,
-    });
+    const setup = await setupGuest(kernel);
     if (setup.exitCode !== 0) {
       const detail = [setup.stdout, setup.stderr].join("\n").trim() || t("errors.setupFailed");
       throw new Error(detail);
     }
 
     setStage("core", "done");
-    setStage("tui", "active");
-    setStatus("status.tuiTitle", "status.tuiDetailLong");
-
-    const size = terminalSize();
-    pty = await kernel.spawn("sh", ["-lc", TUI_COMMAND], {
-      ...size,
-      user: "demo",
-      env: GUEST_ENV,
-    });
-    bindTerminal(pty);
-    terminal.focus();
-    focusHint.classList.add("is-hidden");
+    disableLanguageButtons(true);
+    await writeTuiLanguage(kernel, currentLanguage());
+    guestReady = true;
+    await openTui();
   } catch (error) {
+    if (disposed) return;
+    disableLanguageButtons(false);
     console.error(error);
     setStage("kernel", "error");
     setStage("core", "error");
@@ -442,6 +437,10 @@ async function toggleFullscreen() {
   }
 }
 
+for (const button of languageButtons) {
+  button.addEventListener("click", () => switchLanguage(button.dataset.lang));
+}
+
 restartButton.addEventListener("click", restartDemo);
 errorRestartButton.addEventListener("click", restartDemo);
 fullscreenButton.addEventListener("click", toggleFullscreen);
@@ -455,24 +454,13 @@ terminalElement.addEventListener("focusin", () => {
   focusHint.classList.add("is-hidden");
 });
 
-window.addEventListener("resize", () => {
-  if (pty) {
-    const size = terminalSize();
-    void pty.resize(size.cols, size.rows);
-  } else {
-    fitAddon.fit();
-  }
-});
-
-document.addEventListener("fullscreenchange", () => {
-  requestAnimationFrame(() => {
-    const size = terminalSize();
-    if (pty) void pty.resize(size.cols, size.rows);
-  });
-});
+// The sidebar can resize the terminal even when the viewport stays the same.
+const terminalObserver = new ResizeObserver(terminalSize);
+terminalObserver.observe(terminalElement);
 
 window.addEventListener("beforeunload", () => {
   disposed = true;
+  terminalObserver.disconnect();
   languageWatcherCleanup?.();
   terminalCleanup?.();
   void pty?.close();
@@ -480,6 +468,6 @@ window.addEventListener("beforeunload", () => {
 });
 
 requestAnimationFrame(() => {
-  fitAddon.fit();
+  terminalSize();
   void startDemo();
 });

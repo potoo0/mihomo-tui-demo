@@ -1,2 +1,4 @@
 payload:
+  - DOMAIN,chat.example.org
+  - DOMAIN,api.example.com
   - IP-CIDR,127.0.0.1/32

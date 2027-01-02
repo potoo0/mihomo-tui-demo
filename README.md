@@ -7,11 +7,40 @@ guest is running, verifies it in the browser, and starts it with `mihomo-tui cor
 The TUI and shell share an xterm.js terminal.
 
 There is no demo backend and no real proxy configuration. The demo uses local
-provider files and sends sample traffic to the guest loopback API.
+provider files and sends sample traffic only to services inside the guest.
 
-The page UI defaults to Simplified Chinese. Use `Shift+L` in the running TUI to
-choose Chinese or English; the page follows the TUI runtime configuration
-without restarting the PTY.
+## Language
+
+Open the demo with `?lang=en` or `?lang=zh-CN` to choose the initial language.
+Without a URL override, the demo uses your last selection in this browser,
+then the browser's preferred language (Chinese for `zh` locales, English otherwise).
+
+Use **中 / EN** in the toolbar to switch languages. This reopens the TUI on
+Manage and discards unsaved edits. The guest, running Core and saved profiles
+stay intact. From the shell, the choice takes effect the next time you open
+the TUI. To keep your current view, press `Shift+L` inside the TUI instead.
+Both methods update the page and save your preference.
+
+## Explore live traffic
+
+Open **Overview (1)** for traffic totals, **Connections (2)** for active
+transfers, or **Logs (5)** for routing decisions. The guest runs
+`public/demo/traffic.sh` once per boot. BusyBox wget sends HTTP requests
+through Mihomo on port 17892. The demo's `hosts` entries map all five names
+to 127.0.0.1. A local HTTP responder on port 18080 generates the payloads.
+
+| Host | Activity | Standard | Advanced |
+| --- | --- | --- | --- |
+| api.example.com | Core version request every 2 s | Demo Route | Custom Route |
+| stream.example.com | 32 KiB/s for 16 s | Demo Route | Custom Route |
+| download.example.com | 128 KiB/s for 8 s | Demo Backup | Custom Route |
+| chat.example.org | 128 B/s for 25 s | Demo Route | Custom Route |
+| ads.example.org | Request every 4 s | REJECT | REJECT |
+
+Rates are targets. The clients discard the response bodies and reconnect
+after a transfer ends, a connection is closed, or the Core restarts. New
+connections use the selected route. To see a change immediately, close the
+old connection with `t` in Connections and watch it reconnect.
 
 ## Try Direct management
 
@@ -25,8 +54,8 @@ preview it, then Enter again to apply it. Press `q` to close the preview.
 - **Demo Advanced** uses the same source with **Debug Mode** and **Custom
   Routing**. Debug Mode enables debug logs and unified delay, sets rule mode
   and disables process lookup. Custom Routing adds the Custom Direct proxy
-  and Custom Route group. Its first rule sends the sample traffic on port
-  19093 through that group. Two more rules match example.com and example.org.
+  and Custom Route group. Its three rules match the Core API port 19093,
+  the example.com suffix and chat.example.org. Ads remain blocked.
 
 Look for **Custom Route** in Proxies and the three new entries in Rules.
 Return to Manage → Profiles, select Demo Advanced and press `o` to edit its
@@ -39,6 +68,10 @@ Refreshing the page resets the guest.
 Press `q` from the main TUI to open the guest shell as `demo`. The TUI
 and CLI both load `~/.config/mihomo-tui/config.yaml` by default. The
 managed Core uses `~/.config/mihomo/config.yaml`.
+
+Press ↑ once for `mihomo-tui core status` or twice for `mihomo-tui core --help`.
+Use ↑ / ↓ to browse the sample commands and your own history. Press Enter to
+run the selected command. Refreshing the page restores the sample history.
 
 ```sh
 mihomo-tui core status
@@ -75,6 +108,18 @@ SHA-256 before running it. The local cache stays out of Git and `dist/`.
 Run `npm run smoke` in Node to check the initial profile, language switch,
 TUI and CLI process controls, and override binding changes. The test queries
 the running Core after profile changes and a restart.
+
+## Guest scripts
+
+The browser and Node smoke test use the same file list in `src/guest-runtime.js`.
+Edit the scripts in `public/demo/` and reload the demo to start a fresh guest.
+These scripts run inside Alpine. Do not run them on the host.
+
+- `create-user.sh` provisions the guest account as root.
+- `setup.sh` installs the binaries and fixtures as `demo`, starts the Core and
+  launches `traffic.sh` once.
+- `language.sh` updates the language before the TUI starts or when it changes.
+- `terminal.sh` opens the TUI and hands the terminal to an interactive shell on exit.
 
 ## Build
 

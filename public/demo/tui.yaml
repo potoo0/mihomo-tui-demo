@@ -10,7 +10,8 @@ ui:
   startup-tab: Manage
   language: zh-CN
   connections:
-    columns: [Host, Rule, Chains, DownRate, DownTotal, SourceIP, ConnectTime]
+    columns: [Host, Rule, Chains, DownRate, DownTotal]
+    column-widths: { Host: 26, Rule: 7, DownRate: 11, DownTotal: 10 }
     sort: { field: DownRate, dir: desc }
   proxy-detail:
     sort: { field: Name, dir: asc }

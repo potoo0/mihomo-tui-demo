@@ -28,6 +28,10 @@
             <span class="live-dot"></span>
             <span data-i18n="actions.browser"></span>
           </span>
+          <div class="language-switch" role="group" data-i18n-aria-label="actions.language">
+            <button type="button" lang="zh-CN" data-lang="zh-CN" aria-label="简体中文">中</button>
+            <button type="button" lang="en" data-lang="en" aria-label="English">EN</button>
+          </div>
           <button class="button button-quiet" id="fullscreen-button" type="button" data-i18n="actions.fullscreen">
           </button>
           <button class="button" id="restart-button" type="button" data-i18n="actions.restart"></button>
@@ -72,11 +76,15 @@
                 </span>
               </li>
             </ol>
+          </div>
+
+          <div class="shortcuts-card">
+            <div class="section-label" data-i18n="keys.label"></div>
             <dl class="shortcuts">
-              <div><dt><kbd>Tab</kbd></dt><dd data-i18n="keys.tabs"></dd></div>
-              <div><dt><kbd>s / r / x</kbd></dt><dd data-i18n="keys.service"></dd></div>
-              <div><dt><kbd>Enter</kbd></dt><dd data-i18n="keys.apply"></dd></div>
-              <div><dt><kbd>o</kbd></dt><dd data-i18n="keys.bindings"></dd></div>
+              <div><dt><kbd>1–7</kbd></dt><dd data-i18n="keys.tabs"></dd></div>
+              <div><dt><kbd>[</kbd></dt><dd data-i18n="keys.previous"></dd></div>
+              <div><dt><kbd>]</kbd></dt><dd data-i18n="keys.next"></dd></div>
+              <div><dt><kbd>Shift+L</kbd></dt><dd data-i18n="keys.language"></dd></div>
               <div><dt><kbd>?</kbd></dt><dd data-i18n="keys.help"></dd></div>
               <div><dt><kbd>q</kbd></dt><dd data-i18n="keys.shell"></dd></div>
             </dl>
@@ -92,6 +100,10 @@
               <div>
                 <dt data-i18n="facts.network"></dt>
                 <dd data-i18n="facts.networkValue"></dd>
+              </div>
+              <div>
+                <dt data-i18n="facts.account"></dt>
+                <dd>demo / demo</dd>
               </div>
               <div>
                 <dt data-i18n="facts.version"></dt>
