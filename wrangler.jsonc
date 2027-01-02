@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "mihomo-tui-demo",
+  "name": "demo",
   "compatibility_date": "2026-12-06",
   "main": "./worker/index.js",
   "assets": {
